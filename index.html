@@ -278,7 +278,7 @@ function setupLobby() {
     const now = Date.now();
     const rows = snap.docs
       .map(d => ({ code: d.id, ...d.data() }))
-      .filter(r => now - (r.createdAt ? r.createdAt.toMillis() : now) < 12 * 3600 * 1000)
+      .filter(r => now - (r.createdAt ? r.createdAt.toMillis() : now) < 2 * 3600 * 1000)
       .sort((a, b) => (b.createdAt ? b.createdAt.toMillis() : now) - (a.createdAt ? a.createdAt.toMillis() : now));
     const box = $("reqList");
     box.textContent = "";
@@ -295,7 +295,20 @@ function setupLobby() {
       const b = document.createElement("button");
       b.textContent = "Meekijken";
       b.onclick = () => enterRoom(r.code, "helper");
-      row.append(info, b);
+      const x = document.createElement("button");
+      x.className = "ghost";
+      x.textContent = "Sluiten";
+      x.title = "Hulpvraag sluiten zonder mee te kijken";
+      x.onclick = async () => {
+        x.disabled = true;
+        try { await updateDoc(doc(db, "rooms", r.code), { ended: true }); }
+        catch (err) { x.disabled = false; $("lobbyErr").textContent = errText(err); }
+      };
+      const btns = document.createElement("div");
+      btns.className = "row";
+      btns.style.margin = "0";
+      btns.append(b, x);
+      row.append(info, btns);
       box.append(row);
     });
   }, err => { $("lobbyErr").textContent = errText(err); });
@@ -347,6 +360,7 @@ function enterRoom(code, role) {
     const d = snap.data();
     if (!d) return;
     if (d.ended && role === "helper") { leaveRoom("De hulpvraag is afgesloten."); return; }
+    if (d.ended && role === "owner") { leaveRoom("Arno heeft de hulpvraag afgesloten. Start zo nodig een nieuwe."); return; }
     if (role === "helper") handleOffer(d); else handleAnswer(d);
   }, onErr));
 
