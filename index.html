@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hulp op afstand</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<!--
+FIRESTORE-REGELS (Firebase console > Firestore > Regels). Vervang de e-mailadressen door die van jullie gezin:
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function familie() {
+      return request.auth != null &&
+        request.auth.token.email in ['abergmans@me.com.nl','mpd.bergmans@gmail.com','bergmansromy@gmail.com'];
+    }
+    match /rooms/{room} {
+      allow read, write: if familie();
+      match /{sub=**} { allow read, write: if familie(); }
+    }
+  }
+}
+-->
+<style>
+:root{--bg:#e9f0f2;--ink:#14242b;--mute:#52656e;--card:#fff;--line:#cbd9de;--acc:#0b6e84;--accInk:#fff;--warn:#f0a020;--warnInk:#2b1c00;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1a1f;--ink:#e6eef1;--mute:#93a7af;--card:#18272e;--line:#2b3f48;--acc:#4fb6cc;--accInk:#06242b;--bad:#ff8a80}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;font:17px/1.5 "Atkinson Hyperlegible",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;background:var(--card);border-bottom:1px solid var(--line)}
+header h1{font-size:1.15rem;margin:0}
+header div{display:flex;align-items:center;gap:12px;color:var(--mute)}
+main{max-width:1100px;margin:0 auto;padding:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px}
+.narrow{max-width:440px;margin:6vh auto 0}
+h2{margin:0 0 12px;font-size:1.35rem}
+label{display:block;font-weight:700;margin:12px 0 4px}
+input{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+button{font:inherit;font-weight:700;padding:10px 16px;border-radius:8px;border:2px solid var(--acc);background:var(--acc);color:var(--accInk);cursor:pointer}
+button.ghost{background:transparent;color:var(--acc)}
+button.warn{background:var(--warn);border-color:var(--warn);color:var(--warnInk)}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--warn);outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.link{background:none;border:0;padding:0;color:var(--acc);text-decoration:underline;font-weight:400}
+.err{color:var(--bad);min-height:1.4em;margin:10px 0 0}
+.mute{color:var(--mute)}
+.lobby{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px}
+.code{font-size:2.2rem;font-weight:700;letter-spacing:.15em}
+.room{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:20px}
+@media(max-width:800px){.room{grid-template-columns:1fr}}
+.banner{background:var(--warn);color:var(--warnInk);padding:10px 14px;border-radius:8px;font-weight:700;margin-bottom:12px}
+video{width:100%;background:#000;border-radius:8px;max-height:70vh}
+.chat{display:flex;flex-direction:column;min-height:360px}
+#msgs{flex:1;overflow-y:auto;max-height:55vh;display:flex;flex-direction:column;gap:8px;padding:4px 0}
+.m{max-width:85%;padding:8px 12px;border-radius:12px;background:var(--bg);align-self:flex-start;overflow-wrap:anywhere}
+.m.me{align-self:flex-end;background:var(--acc);color:var(--accInk)}
+.m small{display:block;opacity:.75}
+#chatForm{display:flex;gap:8px;margin-top:10px}
+dialog{max-width:560px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:24px}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+dialog ol{padding-left:22px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Hulp op afstand</h1>
+  <div id="userBox" hidden><span id="who"></span><button class="ghost" id="logout">Uitloggen</button></div>
+</header>
+<main>
+
+<!-- INLOGGEN -->
+<section id="vAuth" class="card narrow" hidden>
+  <h2 id="authTitle">Inloggen</h2>
+  <form id="authForm">
+    <div id="nameRow" hidden><label for="nm">Naam</label><input id="nm" autocomplete="name"></div>
+    <label for="email">E-mailadres</label><input id="email" type="email" autocomplete="email" required>
+    <label for="pw">Wachtwoord</label><input id="pw" type="password" autocomplete="current-password" minlength="6" required>
+    <p class="err" id="authErr" role="alert"></p>
+    <div class="row"><button type="submit" id="authBtn">Inloggen</button></div>
+  </form>
+  <p class="mute"><button class="link" id="switchMode">Nog geen account? Maak er een aan</button><br>
+  <button class="link" id="forgot">Wachtwoord vergeten</button></p>
+</section>
+
+<!-- LOBBY -->
+<section id="vLobby" hidden>
+  <div class="lobby">
+    <div class="card">
+      <h2>Ik heb hulp nodig</h2>
+      <p>Je krijgt een code. Geef die door aan degene die je helpt. Je bepaalt zelf of en wanneer je je scherm deelt.</p>
+      <div class="row"><button id="mkRoom">Hulpvraag starten</button></div>
+    </div>
+    <div class="card">
+      <h2>Ik help iemand</h2>
+      <form id="joinForm">
+        <label for="code">Code van de hulpvraag</label>
+        <input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required>
+        <div class="row"><button type="submit">Deelnemen</button></div>
+      </form>
+    </div>
+  </div>
+  <p class="err" id="lobbyErr" role="alert"></p>
+</section>
+
+<!-- HULPKAMER -->
+<section id="vRoom" hidden>
+  <div class="room">
+    <div class="card">
+      <p class="mute" style="margin:0">Code <span class="code" id="roomCode"></span></p>
+      <p id="status" class="mute" role="status"></p>
+      <div id="shareBanner" class="banner" hidden>Je scherm wordt nu gedeeld. Stoppen kan altijd.</div>
+
+      <div id="ownerPanel" hidden>
+        <p>Klik op de knop en kies in je browser wat je wilt delen. Er wordt niets gedeeld zonder jouw keuze.</p>
+        <div class="row">
+          <button id="shareBtn">Deel mijn scherm</button>
+          <button id="stopBtn" class="warn" hidden>Stop met delen</button>
+        </div>
+        <p id="noShare" class="mute" hidden>Scherm delen werkt niet in deze browser (bijvoorbeeld Safari op iPhone). Gebruik de chat, of deel je scherm via FaceTime of WhatsApp.</p>
+      </div>
+
+      <div id="helperPanel" hidden>
+        <p id="waitMsg" class="mute">Wachten tot het scherm wordt gedeeld...</p>
+        <video id="video" autoplay playsinline muted hidden></video>
+        <div class="row"><button class="ghost" id="fsBtn" hidden>Volledig scherm</button></div>
+      </div>
+
+      <div class="row">
+        <button class="ghost" id="rcBtn" hidden>Besturing overnemen (Windows)</button>
+        <button class="ghost" id="leave">Hulpvraag verlaten</button>
+      </div>
+    </div>
+
+    <div class="card chat">
+      <h2>Chat</h2>
+      <div id="msgs" aria-live="polite"></div>
+      <form id="chatForm"><input id="chatIn" placeholder="Typ een bericht" autocomplete="off" aria-label="Bericht"><button type="submit">Stuur</button></form>
+    </div>
+  </div>
+</section>
+</main>
+
+<dialog id="rcDlg">
+  <h2>Besturing overnemen</h2>
+  <p>Muis en toetsenbord overnemen kan niet via een webpagina. Windows heeft hiervoor Quick Assist (Snelle assistentie) ingebouwd. Beide kanten moeten meedoen.</p>
+  <p><b>De helper</b></p>
+  <ol>
+    <li>Open Quick Assist via het Startmenu.</li>
+    <li>Kies Iemand helpen (Help someone) en log in met een Microsoft-account.</li>
+    <li>Stuur de zescijferige code via de chat.</li>
+    <li>Kies Volledige controle (Take full control).</li>
+  </ol>
+  <p><b>Degene die hulp nodig heeft</b></p>
+  <ol>
+    <li>Open Quick Assist en kies Hulp krijgen (Get help).</li>
+    <li>Vul de code in en kies Toestaan.</li>
+  </ol>
+  <p class="mute">De hulpvrager kan altijd stoppen met de knop Beëindigen.</p>
+  <div class="row">
+    <a href="https://aka.ms/QuickAssist" target="_blank" rel="noopener">Quick Assist downloaden</a>
+    <a href="https://remotedesktop.google.com/support" target="_blank" rel="noopener">Alternatief: Chrome Remote Desktop</a>
+  </div>
+  <div class="row"><button id="rcClose">Sluiten</button></div>
+</dialog>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, updateProfile } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, collection, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+// 1) Plak hier jouw Firebase-config (Firebase console > Projectinstellingen > Je apps > Web)
+const firebaseConfig = {
+ apiKey: "AIzaSyDlFYT51fSzU0PdjBO-AIjSVkM9YV9vizM",
+  authDomain: "hulp-op-afstand-7c7be.firebaseapp.com",
+  projectId: "hulp-op-afstand-7c7be",
+  storageBucket: "hulp-op-afstand-7c7be.firebasestorage.app",
+  messagingSenderId: "305317103094",
+  appId: "1:305317103094:web:072d7e35cb5e36934133d7",
+  measurementId: "G-V4BX0QNHM2"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const $ = id => document.getElementById(id);
+const views = ["vAuth", "vLobby", "vRoom"];
+const show = v => views.forEach(x => $(x).hidden = x !== v);
+const isWindows = /Windows/.test(navigator.userAgent);
+const canShare = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+const myName = () => auth.currentUser ? (auth.currentUser.displayName || auth.currentUser.email.split("@")[0]) : "";
+const setWho = () => $("who").textContent = myName();
+
+const errText = e => ({
+  "auth/invalid-credential": "E-mailadres of wachtwoord klopt niet.",
+  "auth/email-already-in-use": "Dit e-mailadres heeft al een account.",
+  "auth/weak-password": "Kies een wachtwoord van minstens 6 tekens.",
+  "auth/invalid-email": "Dit e-mailadres lijkt niet te kloppen.",
+  "auth/too-many-requests": "Te vaak geprobeerd. Wacht even en probeer opnieuw.",
+  "permission-denied": "Geen toegang: dit account staat niet op de gezinslijst."
+}[e.code] || "Er ging iets mis: " + (e.message || e.code));
+
+/* ---------- Inloggen ---------- */
+let mode = "login";
+function setMode(m) {
+  mode = m;
+  const reg = m === "register";
+  $("authTitle").textContent = reg ? "Account maken" : "Inloggen";
+  $("authBtn").textContent = reg ? "Account maken" : "Inloggen";
+  $("nameRow").hidden = !reg;
+  $("pw").autocomplete = reg ? "new-password" : "current-password";
+  $("switchMode").textContent = reg ? "Al een account? Log in" : "Nog geen account? Maak er een aan";
+  $("authErr").textContent = "";
+}
+$("switchMode").onclick = () => setMode(mode === "login" ? "register" : "login");
+$("authForm").onsubmit = async e => {
+  e.preventDefault();
+  $("authErr").textContent = "";
+  const em = $("email").value.trim(), pw = $("pw").value;
+  try {
+    if (mode === "register") {
+      const c = await createUserWithEmailAndPassword(auth, em, pw);
+      const n = $("nm").value.trim();
+      if (n) { await updateProfile(c.user, { displayName: n }); setWho(); }
+    } else {
+      await signInWithEmailAndPassword(auth, em, pw);
+    }
+  } catch (err) { $("authErr").textContent = errText(err); }
+};
+$("forgot").onclick = async () => {
+  const em = $("email").value.trim();
+  if (!em) { $("authErr").textContent = "Vul eerst je e-mailadres in."; return; }
+  try { await sendPasswordResetEmail(auth, em); $("authErr").textContent = "Er is een e-mail gestuurd om je wachtwoord te herstellen."; }
+  catch (err) { $("authErr").textContent = errText(err); }
+};
+$("logout").onclick = async () => { await leaveRoom(); signOut(auth); };
+
+onAuthStateChanged(auth, u => {
+  $("userBox").hidden = !u;
+  if (u) { setWho(); show("vLobby"); } else { leaveRoom(); show("vAuth"); }
+});
+
+/* ---------- Hulpkamer ---------- */
+let R = null; // { code, role, ref, pc, stream, session, ice, unsubs }
+
+async function createRoom() {
+  $("lobbyErr").textContent = "";
+  try {
+    let code;
+    for (let i = 0; i < 5; i++) {
+      code = String(Math.floor(100000 + Math.random() * 900000));
+      if (!(await getDoc(doc(db, "rooms", code))).exists()) break;
+    }
+    await setDoc(doc(db, "rooms", code), { ownerUid: auth.currentUser.uid, ownerName: myName(), ended: false, session: null, offer: null, answer: null, createdAt: serverTimestamp() });
+    enterRoom(code, "owner");
+  } catch (err) { $("lobbyErr").textContent = errText(err); }
+}
+async function joinRoom(e) {
+  e.preventDefault();
+  $("lobbyErr").textContent = "";
+  const code = $("code").value.trim();
+  try {
+    const s = await getDoc(doc(db, "rooms", code));
+    if (!s.exists() || s.data().ended) { $("lobbyErr").textContent = "Deze code bestaat niet of is al afgesloten."; return; }
+    enterRoom(code, "helper");
+  } catch (err) { $("lobbyErr").textContent = errText(err); }
+}
+$("mkRoom").onclick = createRoom;
+$("joinForm").onsubmit = joinRoom;
+
+function enterRoom(code, role) {
+  const ref = doc(db, "rooms", code);
+  R = { code, role, ref, pc: null, stream: null, session: null, ice: [], unsubs: [] };
+  show("vRoom");
+  $("roomCode").textContent = code;
+  $("ownerPanel").hidden = role !== "owner";
+  $("helperPanel").hidden = role !== "helper";
+  $("rcBtn").hidden = !isWindows;
+  $("noShare").hidden = canShare;
+  $("shareBtn").hidden = !canShare;
+  $("status").textContent = role === "owner" ? "Geef deze code door aan je helper." : "Verbonden met de hulpvraag.";
+  $("msgs").textContent = "";
+  const onErr = err => { $("status").textContent = errText(err); };
+
+  R.unsubs.push(onSnapshot(ref, snap => {
+    const d = snap.data();
+    if (!d) return;
+    if (d.ended && role === "helper") { leaveRoom("De hulpvraag is afgesloten."); return; }
+    if (role === "helper") handleOffer(d); else handleAnswer(d);
+  }, onErr));
+
+  R.unsubs.push(onSnapshot(collection(ref, "ice"), snap => {
+    snap.docChanges().forEach(c => { if (c.type === "added") R.ice.push({ ...c.doc.data(), done: false }); });
+    flushIce();
+  }, onErr));
+
+  R.unsubs.push(onSnapshot(query(collection(ref, "messages"), orderBy("createdAt")), snap => {
+    const box = $("msgs");
+    box.textContent = "";
+    snap.forEach(d => {
+      const m = d.data();
+      const el = document.createElement("div");
+      el.className = "m" + (m.uid === auth.currentUser.uid ? " me" : "");
+      const who = document.createElement("small");
+      who.textContent = m.name;
+      el.append(who, document.createTextNode(m.text));
+      box.append(el);
+    });
+    box.scrollTop = box.scrollHeight;
+  }, onErr));
+}
+
+$("chatForm").onsubmit = async e => {
+  e.preventDefault();
+  const t = $("chatIn").value.trim();
+  if (!t || !R) return;
+  $("chatIn").value = "";
+  try { await addDoc(collection(R.ref, "messages"), { uid: auth.currentUser.uid, name: myName(), text: t, createdAt: serverTimestamp() }); }
+  catch (err) { $("status").textContent = errText(err); }
+};
+
+/* ---------- WebRTC ---------- */
+function newPc() {
+  const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+  const rr = R;
+  pc.onicecandidate = e => {
+    if (e.candidate && R === rr) addDoc(collection(rr.ref, "ice"), { s: rr.session, from: rr.role, cand: e.candidate.toJSON() });
+  };
+  pc.onconnectionstatechange = () => {
+    if (R !== rr) return;
+    if (pc.connectionState === "connected") $("status").textContent = "Verbonden.";
+    if (pc.connectionState === "failed") $("status").textContent = "De verbinding is mislukt. Probeer het delen opnieuw.";
+  };
+  return pc;
+}
+function closePc() { if (R && R.pc) { R.pc.close(); R.pc = null; } }
+function flushIce() {
+  if (!R || !R.pc || !R.pc.remoteDescription) return;
+  R.ice.forEach(x => {
+    if (!x.done && x.s === R.session && x.from !== R.role) { x.done = true; R.pc.addIceCandidate(x.cand).catch(() => {}); }
+  });
+}
+
+// Hulpvrager: scherm delen starten
+async function startShare() {
+  if (!R) return;
+  let stream;
+  try { stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }); }
+  catch (e) { $("status").textContent = "Delen is geannuleerd."; return; }
+  R.stream = stream;
+  R.session = String(Date.now());
+  const pc = newPc();
+  R.pc = pc;
+  stream.getTracks().forEach(t => pc.addTrack(t, stream));
+  stream.getVideoTracks()[0].onended = stopShare; // browser-knop "Stop met delen"
+  await pc.setLocalDescription(await pc.createOffer());
+  await updateDoc(R.ref, { session: R.session, offer: { type: pc.localDescription.type, sdp: pc.localDescription.sdp }, answer: null });
+  $("shareBanner").hidden = false;
+  $("shareBtn").hidden = true;
+  $("stopBtn").hidden = false;
+  $("status").textContent = "Wachten op de helper...";
+}
+async function stopShare() {
+  if (!R) return;
+  if (R.stream) R.stream.getTracks().forEach(t => t.stop());
+  R.stream = null;
+  closePc();
+  R.session = null;
+  $("shareBanner").hidden = true;
+  $("stopBtn").hidden = true;
+  $("shareBtn").hidden = !canShare;
+  $("status").textContent = "Je deelt je scherm niet meer.";
+  try { await updateDoc(R.ref, { offer: null, answer: null, session: null }); } catch (e) {}
+}
+$("shareBtn").onclick = startShare;
+$("stopBtn").onclick = stopShare;
+
+async function handleAnswer(d) {
+  if (R.pc && d.answer && d.session === R.session && !R.pc.remoteDescription) {
+    await R.pc.setRemoteDescription(d.answer);
+    flushIce();
+  }
+}
+
+// Helper: aanbod beantwoorden en beeld tonen
+async function handleOffer(d) {
+  if (!d.offer) {
+    closePc();
+    R.session = null;
+    $("video").srcObject = null;
+    $("video").hidden = true;
+    $("fsBtn").hidden = true;
+    $("waitMsg").hidden = false;
+    return;
+  }
+  if (d.session === R.session) return;
+  closePc();
+  R.session = d.session;
+  const pc = newPc();
+  R.pc = pc;
+  pc.ontrack = e => {
+    $("video").srcObject = e.streams[0];
+    $("video").hidden = false;
+    $("fsBtn").hidden = false;
+    $("waitMsg").hidden = true;
+  };
+  await pc.setRemoteDescription(d.offer);
+  await pc.setLocalDescription(await pc.createAnswer());
+  await updateDoc(R.ref, { answer: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } });
+  flushIce();
+}
+$("fsBtn").onclick = () => { const v = $("video"); if (v.requestFullscreen) v.requestFullscreen(); };
+
+/* ---------- Verlaten ---------- */
+async function leaveRoom(msg) {
+  if (!R) return;
+  const r = R;
+  if (r.role === "owner") {
+    await stopShare();
+    try { await updateDoc(r.ref, { ended: true }); } catch (e) {}
+  }
+  r.unsubs.forEach(u => u());
+  closePc();
+  if (r.stream) r.stream.getTracks().forEach(t => t.stop());
+  R = null;
+  $("video").srcObject = null;
+  $("shareBanner").hidden = true;
+  if (auth.currentUser) { show("vLobby"); $("lobbyErr").textContent = msg || ""; }
+}
+$("leave").onclick = () => leaveRoom();
+
+/* ---------- Besturing overnemen ---------- */
+$("rcBtn").onclick = () => $("rcDlg").showModal();
+$("rcClose").onclick = () => $("rcDlg").close();
+
+setMode("login");
+</script>
+</body>
+</html>
