@@ -12,13 +12,23 @@ FIRESTORE-REGELS (Firebase console > Firestore > Regels). Vervang de e-mailadres
 rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
+    function helper() {
+      return request.auth != null && request.auth.token.email == 'abergmans@me.com';
+    }
     function familie() {
       return request.auth != null &&
         request.auth.token.email in ['abergmans@me.com','mpd.bergmans@gmail.com','bergmansromy@gmail.com'];
     }
+    function eigenaar(room) {
+      return get(/databases/$(db)/documents/rooms/$(room)).data.ownerUid == request.auth.uid;
+    }
     match /rooms/{room} {
-      allow read, write: if familie();
-      match /{sub=**} { allow read, write: if familie(); }
+      allow read: if helper() || (familie() && (resource == null || resource.data.ownerUid == request.auth.uid));
+      allow create: if familie() && request.resource.data.ownerUid == request.auth.uid;
+      allow update, delete: if helper() || (familie() && resource.data.ownerUid == request.auth.uid);
+      match /{sub=**} {
+        allow read, write: if helper() || (familie() && eigenaar(room));
+      }
     }
   }
 }
@@ -58,6 +68,9 @@ video{width:100%;background:#000;border-radius:8px;max-height:70vh}
 .m.me{align-self:flex-end;background:var(--acc);color:var(--accInk)}
 .m small{display:block;opacity:.75}
 #chatForm{display:flex;gap:8px;margin-top:10px}
+.req{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.req small{display:block;color:var(--mute)}
+.live{color:var(--warn);font-weight:700}
 dialog{max-width:560px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:24px}
 dialog::backdrop{background:rgba(0,0,0,.5)}
 dialog ol{padding-left:22px}
@@ -87,15 +100,17 @@ dialog ol{padding-left:22px}
 <!-- LOBBY -->
 <section id="vLobby" hidden>
   <div class="lobby">
-    <div class="card">
+    <div class="card" id="ownerCard" hidden>
       <h2>Ik heb hulp nodig</h2>
       <p>Je krijgt een code. Geef die door aan Arno die je helpt. Je bepaalt zelf of en wanneer je je scherm deelt.</p>
       <div class="row"><button id="mkRoom">Hulpvraag starten</button></div>
     </div>
-    <div class="card">
-      <h2>Ik help iemand</h2>
+    <div class="card" id="helperCard" hidden>
+      <h2>Openstaande hulpvragen</h2>
+      <div id="reqList" aria-live="polite"></div>
+      <p id="reqEmpty" class="mute">Er zijn nu geen hulpvragen.</p>
       <form id="joinForm">
-        <label for="code">Code van de hulpvraag</label>
+        <label for="code">Of voer een code in</label>
         <input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required>
         <div class="row"><button type="submit">Deelnemen</button></div>
       </form>
@@ -172,7 +187,7 @@ dialog ol{padding-left:22px}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, updateProfile } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, collection, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, collection, onSnapshot, query, orderBy, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 // 1) Plak hier jouw Firebase-config (Firebase console > Projectinstellingen > Je apps > Web)
 const firebaseConfig = {
@@ -193,6 +208,8 @@ const views = ["vAuth", "vLobby", "vRoom"];
 const show = v => views.forEach(x => $(x).hidden = x !== v);
 const isWindows = /Windows/.test(navigator.userAgent);
 const canShare = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+const HELPER_EMAIL = "abergmans@me.com"; // alleen dit account is de helper (viewer)
+const isHelper = () => !!auth.currentUser && auth.currentUser.email.toLowerCase() === HELPER_EMAIL;
 const myName = () => auth.currentUser ? (auth.currentUser.displayName || auth.currentUser.email.split("@")[0]) : "";
 const setWho = () => $("who").textContent = myName();
 
@@ -242,13 +259,50 @@ $("logout").onclick = async () => { await leaveRoom(); signOut(auth); };
 
 onAuthStateChanged(auth, u => {
   $("userBox").hidden = !u;
-  if (u) { setWho(); show("vLobby"); } else { leaveRoom(); show("vAuth"); }
+  if (u) { setWho(); show("vLobby"); setupLobby(); } else { stopLobby(); leaveRoom(); show("vAuth"); }
 });
 
 /* ---------- Hulpkamer ---------- */
 let R = null; // { code, role, ref, pc, stream, session, ice, unsubs }
 
+let lobbyUnsub = null;
+function stopLobby() { if (lobbyUnsub) { lobbyUnsub(); lobbyUnsub = null; } }
+function setupLobby() {
+  stopLobby();
+  const h = isHelper();
+  $("ownerCard").hidden = h;
+  $("helperCard").hidden = !h;
+  if (!h) return;
+  const q = query(collection(db, "rooms"), where("ended", "==", false));
+  lobbyUnsub = onSnapshot(q, snap => {
+    const now = Date.now();
+    const rows = snap.docs
+      .map(d => ({ code: d.id, ...d.data() }))
+      .filter(r => now - (r.createdAt ? r.createdAt.toMillis() : now) < 12 * 3600 * 1000)
+      .sort((a, b) => (b.createdAt ? b.createdAt.toMillis() : now) - (a.createdAt ? a.createdAt.toMillis() : now));
+    const box = $("reqList");
+    box.textContent = "";
+    $("reqEmpty").hidden = rows.length > 0;
+    rows.forEach(r => {
+      const row = document.createElement("div");
+      row.className = "req";
+      const info = document.createElement("div");
+      info.textContent = r.ownerName || "Onbekend";
+      const sm = document.createElement("small");
+      sm.textContent = "Code " + r.code;
+      if (r.offer) { const l = document.createElement("span"); l.className = "live"; l.textContent = " - deelt scherm"; sm.append(l); }
+      info.append(sm);
+      const b = document.createElement("button");
+      b.textContent = "Meekijken";
+      b.onclick = () => enterRoom(r.code, "helper");
+      row.append(info, b);
+      box.append(row);
+    });
+  }, err => { $("lobbyErr").textContent = errText(err); });
+}
+
 async function createRoom() {
+  if (isHelper()) return;
   $("lobbyErr").textContent = "";
   try {
     let code;
@@ -262,6 +316,7 @@ async function createRoom() {
 }
 async function joinRoom(e) {
   e.preventDefault();
+  if (!isHelper()) return;
   $("lobbyErr").textContent = "";
   const code = $("code").value.trim();
   try {
@@ -274,6 +329,7 @@ $("mkRoom").onclick = createRoom;
 $("joinForm").onsubmit = joinRoom;
 
 function enterRoom(code, role) {
+  stopLobby();
   const ref = doc(db, "rooms", code);
   R = { code, role, ref, pc: null, stream: null, session: null, ice: [], unsubs: [] };
   show("vRoom");
@@ -430,7 +486,7 @@ async function leaveRoom(msg) {
   R = null;
   $("video").srcObject = null;
   $("shareBanner").hidden = true;
-  if (auth.currentUser) { show("vLobby"); $("lobbyErr").textContent = msg || ""; }
+  if (auth.currentUser) { show("vLobby"); setupLobby(); $("lobbyErr").textContent = msg || ""; }
 }
 $("leave").onclick = () => leaveRoom();
 
