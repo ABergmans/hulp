@@ -14,7 +14,7 @@ service cloud.firestore {
   match /databases/{db}/documents {
     function familie() {
       return request.auth != null &&
-        request.auth.token.email in ['abergmans@me.com.nl','mpd.bergmans@gmail.com','bergmansromy@gmail.com'];
+        request.auth.token.email in ['abergmans@me.com','mpd.bergmans@gmail.com','bergmansromy@gmail.com'];
     }
     match /rooms/{room} {
       allow read, write: if familie();
