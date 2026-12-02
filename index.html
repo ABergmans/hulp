@@ -89,7 +89,7 @@ dialog ol{padding-left:22px}
   <div class="lobby">
     <div class="card">
       <h2>Ik heb hulp nodig</h2>
-      <p>Je krijgt een code. Geef die door aan degene die je helpt. Je bepaalt zelf of en wanneer je je scherm deelt.</p>
+      <p>Je krijgt een code. Geef die door aan Arno die je helpt. Je bepaalt zelf of en wanneer je je scherm deelt.</p>
       <div class="row"><button id="mkRoom">Hulpvraag starten</button></div>
     </div>
     <div class="card">
@@ -110,7 +110,7 @@ dialog ol{padding-left:22px}
     <div class="card">
       <p class="mute" style="margin:0">Code <span class="code" id="roomCode"></span></p>
       <p id="status" class="mute" role="status"></p>
-      <div id="shareBanner" class="banner" hidden>Je scherm wordt nu gedeeld. Stoppen kan altijd.</div>
+      <div id="shareBanner" class="banner" hidden>Je scherm wordt nu gedeeld met Arno. Stoppen kan altijd.</div>
 
       <div id="ownerPanel" hidden>
         <p>Klik op de knop en kies in je browser wat je wilt delen. Er wordt niets gedeeld zonder jouw keuze.</p>
@@ -159,6 +159,10 @@ dialog ol{padding-left:22px}
   </ol>
   <p class="mute">De hulpvrager kan altijd stoppen met de knop Beëindigen.</p>
   <div class="row">
+    <a href="ms-quick-assist://">Quick Assist openen</a>
+    <span class="mute">Lukt dat niet? Druk op Ctrl + Windows-toets + Q.</span>
+  </div>
+  <div class="row">
     <a href="https://aka.ms/QuickAssist" target="_blank" rel="noopener">Quick Assist downloaden</a>
     <a href="https://remotedesktop.google.com/support" target="_blank" rel="noopener">Alternatief: Chrome Remote Desktop</a>
   </div>
@@ -198,7 +202,7 @@ const errText = e => ({
   "auth/weak-password": "Kies een wachtwoord van minstens 6 tekens.",
   "auth/invalid-email": "Dit e-mailadres lijkt niet te kloppen.",
   "auth/too-many-requests": "Te vaak geprobeerd. Wacht even en probeer opnieuw.",
-  "permission-denied": "Geen toegang: dit account staat niet op de gezinslijst."
+  "permission-denied": "Geen toegang: dit account staat niet op de lijst."
 }[e.code] || "Er ging iets mis: " + (e.message || e.code));
 
 /* ---------- Inloggen ---------- */
@@ -279,7 +283,7 @@ function enterRoom(code, role) {
   $("rcBtn").hidden = !isWindows;
   $("noShare").hidden = canShare;
   $("shareBtn").hidden = !canShare;
-  $("status").textContent = role === "owner" ? "Geef deze code door aan je helper." : "Verbonden met de hulpvraag.";
+  $("status").textContent = role === "owner" ? "Geef deze code door aan Arno." : "Verbonden met de hulpvraag.";
   $("msgs").textContent = "";
   const onErr = err => { $("status").textContent = errText(err); };
 
@@ -359,7 +363,7 @@ async function startShare() {
   $("shareBanner").hidden = false;
   $("shareBtn").hidden = true;
   $("stopBtn").hidden = false;
-  $("status").textContent = "Wachten op de helper...";
+  $("status").textContent = "Wachten op Arno...";
 }
 async function stopShare() {
   if (!R) return;
@@ -431,7 +435,7 @@ async function leaveRoom(msg) {
 $("leave").onclick = () => leaveRoom();
 
 /* ---------- Besturing overnemen ---------- */
-$("rcBtn").onclick = () => $("rcDlg").showModal();
+$("rcBtn").onclick = () => { $("rcDlg").showModal(); window.location.href = "ms-quick-assist://"; };
 $("rcClose").onclick = () => $("rcDlg").close();
 
 setMode("login");
